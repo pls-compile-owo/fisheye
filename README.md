@@ -128,6 +128,7 @@ python3 -c "import fastembed, ruptures"     # 自检用同一解释器验证，�
 | `FISHEYE_TOKENS_PER_GRID` / `FISHEYE_TOKENS_PER_SUBS` / `FISHEYE_TOKENS_PER_FINE` | 单张拼图 / 字幕带 / 精读帧的 token 估算覆盖（默认 1024 / 1024 / 1024） |
 | `FISHEYE_TOKEN_MODEL` | 按模型 tokenizer 修正估算：`gpt`（1.08）/ `qwen`（1.27）/ `gemini`（0.25）/ `claude`（1.56）/ 数字 |
 | `FISHEYE_VISUAL_TRACK` | 视觉授权三档：`on` / `ask`（默认）/ `off` |
+| `FISHEYE_TERM_FIX` | 转写术语纠错词表（JSON 路径）。**只替换 ≥3 字的词**，长词优先 |
 | `FISHEYE_LOW_ACTIVITY_WEIGHT` | 低活跃段降权系数（默认 0.3，仅 render 的 algorithm 轨） |
 | `FISHEYE_WHISPER` / `FISHEYE_WHISPER_MODEL` | whisper 可执行文件 / 模型（ggml-*.bin，可选） |
 | `FISHEYE_HOME` | 数据目录（cache/out 位置，默认项目目录） |
@@ -162,6 +163,9 @@ fisheye 按这个顺序找 ffmpeg / python / 凭证：
 
 ## 快速开始
 
+> **第一次用？** 看 5 分钟入门：[新手教程.md](新手教程.md)。
+> **你是 agent？** 读接入指南：[docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)（或跑 `fisheye docs agent` 拿绝对路径）。
+
 ```bash
 # 1. 先自检（1 秒级，确认依赖/凭证/API 都通）
 node fisheye.mjs selftest
@@ -195,11 +199,15 @@ node fisheye.mjs grab BV1ziWP6qENy 82.5,145.0
 
 | 文件 | 内容 |
 |---|---|
-| `<id>-manifest.json` | **结构化索引**（`schemaVersion: 2`）：段卡片（骨架/弹幕情绪/低活跃/需读图）+ 证据可用性 + 报价 + `visualRequest` |
+| `<id>-manifest.json` | **结构化索引**（`schemaVersion: 2`）：段卡片（骨架/弹幕情绪/低活跃/需读图）+ 证据可用性 + 报价 + `warnings` + `visualRequest` |
 | `<id>-plan.json` | 每段计划（段卡片 + 帧成本），供 `render --plan` 按需渲染 |
-| `<id>-report.html` | 人类自检（概览 / 证据可用性 / 段列表 / 判定理由） |
-| `<id>-official-subs.txt` | 官方字幕全文（带时间戳）；另有 `-official-subs-plain.txt` 纯文本 |
-| `<id>-official-subs-translated.txt` | 官方中文翻译轨（视频有翻译轨时） |
+| **`<id>-运行报告.html`** | **人类运行报告**（放在数据目录根，直接点开）：成本 / 产物完整性 / 降级警告 / 段列表 / 下一步 |
+| `<id>-report.html` | 同一份报告的归档副本（在 `out/` 里，给脚本读） |
+| `<id>-official-subs.txt` | 官方字幕（**中文优先**：中文轨 → 外文轨兜底）。B站 给每个视频都附全套外文 AI 轨，这里固定取中文 |
+| `<id>-official-subs-original.txt` | 外文原文轨（主轨是中文时另存，供对照；不参与段摘要） |
+| `<id>-audio-transcript.txt` | whisper 转写（`[mm:ss] 台词`，与官方字幕同格式）；另有 `-audio-transcript-plain.txt` 纯文本 |
+
+> 报告文件名跟随 `FISHEYE_LANG`：中文环境 `运行报告.html`，英文环境 `run-report.html`。
 
 需要画面时**按需渲染**（不渲染不动磁盘）：
 
@@ -210,6 +218,9 @@ node fisheye.mjs render <BV|文件|URL> --track adaptive       # 按视频类型
 ```
 
 `<id>` 是「文件名安全」的稳定标识：B 站 = BV 号，本地 = 文件 basename，URL = 规范化后的哈希。
+
+> **多P 视频**：`<id>` 会带上分P 后缀，如 `--p 25` → `BV1xx-p25-manifest.json`（P1 不加后缀）。
+> 这样同一个 BV 的不同分P产物不会互相覆盖。`manifest.artId` 里也有同样的值。
 
 终端输出走 stderr（stdout 只留 `MANIFEST:` / `PLAN:` / `REPORT:` 路径，供 agent 重定向），示例：
 
@@ -253,8 +264,10 @@ REPORT: .../BVxxx-report.html
 | `ocr <图片>` | OCR 识别图片文字（tesseract，`--lang chi_sim+eng`） |
 | `url <链接>` | URL 快捷抽图；加 `--smart` 走完整采集（等价 `auto <链接>`） |
 | `batch <清单文件\|条目...>` | 批量处理（`--concurrency N` 并发） |
+| `probe <BV>` | **只查不下载**：每P 时长 + 字幕可用性 + 预估耗时/体积（批量前预判，`--limit N` 限前 N 个） |
 | `clean [--target cache\|out\|all] [--yes]` | 清理缓存/产物（默认 dry-run） |
 | `selftest [--deep]` | 自检：依赖 / 平台适配器 / API / OCR / 转写 / yt-dlp / 语义 / 缓存 / 磁盘 |
+| `docs [quickstart\|agent\|config\|batch]` | 输出文档绝对路径（给 agent 定位教程/接入指南/配置/批量坑清单） |
 
 > `grid` / `subs` / `refine` / `grab` 要求 `cache/<id>.mp4` 已存在——第一次用请先跑 `auto`（它会下载）。
 
@@ -405,9 +418,16 @@ node fisheye.mjs auto <视频文件>
 node fisheye.mjs transcribe BV1xxx --lang zh
 ```
 
-模型放到项目 `bin/` 或任意目录，用 `FISHEYE_WHISPER_MODEL` 指定；转写文本落 `out/<id>-audio-transcript.txt`。
+模型放到项目 `bin/` 或任意目录，用 `FISHEYE_WHISPER_MODEL` 指定；转写文本落 `out/<id>-audio-transcript.txt`（带 `[mm:ss]` 时间戳，纯文本另存 `-plain.txt`）。
 
 > **默认策略**：`auto` 发现无官方字幕时会自动尝试转写；转写文本作为台词源，跳过烧录字幕带。不想用加 `--no-audio` 或设 `FISHEYE_AUTO_AUDIO=0`。
+
+> **繁→简**：whisper 对简体视频有时输出繁体。默认在繁体字占比 >3% 时自动转简体（`--simplify` 强制、`--no-simplify` 关闭）。
+> 只转无歧义的字（多义字保留原样，宁可漏转不可转错）。**同音错字（如「菱形→零型」）不自动纠正**——
+> 那是 ASR 错误，字符串替换必然误伤。需要时用 `FISHEYE_TERM_FIX` 指向词表 JSON，且只替换 ≥3 字的词。
+
+> **幻觉检测**：whisper 在无人声/纯音乐段会自编一句话循环输出。转写后会检测「最高重复行占比 >30%」或
+> 「字数/分钟 <1」，命中则在 `coverage.transcript` 标 `degenerate` 并醒目告警（文本仍保留，供你判断）。
 
 ### OCR（tesseract）
 
@@ -595,6 +615,9 @@ node fisheye.mjs auto BV1xxx --budget 20000
 - **低活跃段检测只对 B 站（弹幕）有效**：无弹幕平台不做广告检测（设计 05 §7.5），这是刻意边界
 - **长视频成本高**：40 分钟英文 AI 字幕全文约 5 万 token；2.0 摘要骨架压到 ~1.3k/段（全文仍落盘供引用）
 - **B 站接口会变**：`selftest` 能帮你快速定位是哪个环节挂了
+- **字幕探测必须走 WBI 签名接口**：B 站的官方字幕列表只能从 `/x/player/wbi/v2`（带 `w_rid` 签名）取到。
+  用未签名的 `/x/player/v2` 探测会**全部返回空字幕**——这会让你误判「这个视频没有字幕」，而实际有。
+  fisheye 内部已经处理了签名（`lib/bili.mjs`）；自己写脚本做批量预估时务必用 `probe` 子命令，别手搓未签名请求。
 
 ### 调试 trace（`FISHEYE_TRACE=1`）
 
@@ -632,6 +655,8 @@ node fisheye.mjs selftest --deep         # 含抽帧/字幕带/OCR/转写/语义
 | 文件 | 职责 |
 |---|---|
 | `fisheye.mjs` | CLI 入口（参数解析 / 输入解析 / 命令分发） |
+| `新手教程.md` | 手把手新手教程（每步配可复制给 AI 的指令） |
+| `docs/AGENT-SETUP.md` | 给 agent 的安装/配置引导（协议中立） |
 | `lib/platforms/` | 平台适配器（`bilibili` / `local` / `url` + `_template` + `_probe` 时长探测 + `index.mjs` 注册表） |
 | `lib/env.mjs` | 路径与依赖解析（ffmpeg / 语义 python / 凭证 / 配置） |
 | `lib/i18n.mjs` | CLI 中英双语文案 |
@@ -651,10 +676,11 @@ node fisheye.mjs selftest --deep         # 含抽帧/字幕带/OCR/转写/语义
 | `lib/tracks.mjs` | 画面三轨（coarse/algorithm/adaptive + 单档吸附 + w=0.3 降权） |
 | `lib/video-type.mjs` | 视频类型判定（music/slides/screen/foreign） |
 | `lib/render.mjs` | 按 plan.json 惰性渲染（`render --plan`） |
-| `lib/auto-text.mjs` | fast 文本模式（`auto` 默认：只产文本证据，不渲染） |
+| `lib/auto-text.mjs` | fast 文本模式（`auto` 默认：只产文本证据，不渲染）+ 运行报告生成 |
+| `lib/zh-simplify.mjs` | 转写繁→简（只做无歧义单字映射）+ 术语纠错（≥3 字词表） |
 | `lib/semantic.mjs` | 语义切分能力探测（embedding 增强 + 纯 JS 兜底） |
 | `lib/semantic-core.mjs` | 语义切分纯 JS 核心（char-bigram 词法漂移 + top-k 峰值） |
-| `lib/audio.mjs` | 音频转写（whisper.cpp 探测 + 调用） |
+| `lib/audio.mjs` | 音频转写（whisper.cpp 探测 + 调用 + 幻觉检测 + 时间戳格式化） |
 | `lib/ocr.mjs` | OCR（tesseract 探测 + 调用） |
 | `lib/ytdlp.mjs` | yt-dlp 探测 + 视频下载 |
 | `lib/batch.mjs` | 批量处理（并发编排） |
@@ -674,6 +700,9 @@ node fisheye.mjs selftest --deep         # 含抽帧/字幕带/OCR/转写/语义
 
 更多文档：
 
+- [`新手教程.md`](新手教程.md) — 5 分钟手把手入门（每步配可复制给 AI 的指令）
+- [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md) — 给 agent 的安装/配置引导
+- [`docs/BATCH-COLLECTION.md`](docs/BATCH-COLLECTION.md) — **批量采集坑清单**（多集/多P 必读）
 - [`docs/DESIGN.md`](docs/DESIGN.md) — 设计决策与取舍
 - [`docs/CONFIG.md`](docs/CONFIG.md) — 配置与故障排查
 - [`docs/REVIEW.md`](docs/REVIEW.md) — 验证流程与评审清单

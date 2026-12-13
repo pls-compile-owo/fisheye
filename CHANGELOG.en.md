@@ -3,6 +3,112 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 中文版：[CHANGELOG.md](./CHANGELOG.md)
 
+## [2.1.0] - 2026-11-30
+
+> Based on a real batch-collection report (198 pages / 113.8 hours / 4 BV series).
+> **Note: artifact filenames changed — see "Migration" below.**
+
+### Fixed (severe — data loss or aborted tasks)
+
+- **B1 Pages of the same BV overwrote each other's artifacts (silent data loss)**: artifacts were named by `source.id` (= bvid), so `--p 25` and `--p 28` sharing one `FISHEYE_HOME` had the later run overwrite the earlier one — manifest / grids / official-subtitle txt / transcript txt / plan / report / trace all affected, with exit code 0 and no warning.
+  New `artId(sourceId, pageNo)`: pages > 1 get a `-pN` suffix (e.g. `BV1xx-p25-manifest.json`). `source.id` itself is unchanged (the cached mp4 name relies on it). Applied across `stages / collect / auto-text / render / bili / resume / trace`.
+- **B2 Temp-frame cleanup aborted the whole pipeline when a host delete guard fired**: temp dirs were removed with a bare `fs.rmSync`; a safe-delete style guard (confirm required above 50 files per call) threw `SAFE_DELETE_BULK_CONFIRM_REQUIRED`, exit 1, losing the download and all grabbed frames. New `safeRm()`: a failed temp cleanup warns but never aborts (leftover frames only cost disk). `clean --yes` keeps the strict behaviour (user data deletion must surface errors).
+
+### Fixed (medium — quality or cost)
+
+- **S6 Wrong main subtitle track for multi-language videos (Chinese-native videos got English official subtitles)**: Bilibili attaches the full set of foreign AI tracks to **every** video — measured on a Chinese-native geography course `BV1qCa26GEXy`: `ai-zh + ai-en/ja/es/ar/pt/th/id`, 8 tracks.
+  The old implementation set `main = first foreign track`, so a Chinese-native video's `official-subs.txt` was written in **English** (Chinese demoted to the translated track).
+  The metadata has no "original language" field (`subtitle.lan` is empty), so the original language cannot be reliably detected; per design 02 §3.1 ("prefer the translation track, 3.5× cheaper") this is fixed as Chinese-first:
+  `main = Chinese track (ai-zh → zh-CN → any zh*)`, foreign track demoted to `alt` and saved as `-official-subs-original.txt`.
+  - Chinese-native video → main is the original text (was English before)
+  - Foreign-native video → main is Bilibili's Chinese translation (shorter; agents read Chinese more efficiently)
+  - `preferZh=false` still yields the foreign original
+  - Compatible: `official.translated` is kept but always `null` (old consumers falling back to `official.body` get Chinese, which is correct)
+- **B3 fast / standard manifests were structurally incompatible**: fast used `schemaVersion:2 / segments / textTokens / quote`, standard used `version:1 / chunks`; a fast-based parser crashed on standard output.
+  The standard manifest now writes `schemaVersion: 2` (the misleading `version: 1` is gone) and includes `mode / artId / page / textTokens / quote / warnings / transcriptStatus / evidence` while keeping `chunks`.
+- **B5 Silent transcription failure (exit code still 0)**: whisper failure was logged to stderr only; without reading `coverage` you could not tell the episode had no text evidence. Failures now go into `manifest.warnings` plus a stdout summary; `coverage.transcript` distinguishes `ok / degenerate / failed / none`.
+- **B12 Undetected whisper hallucination loops**: on music/silent segments the model invents one line and repeats it (measured: 384 of 385 lines identical on a 15-min video) with exit code 0, non-empty file and normal line count, so downstream treats hallucinations as content.
+  New `assessTranscript()`: top repeated line > 30% or chars per minute < 1 → `status='degenerate'` plus a loud warning (non-blocking; text kept for manual review).
+- **S1 Non-atomic manifest write could fool resume into "already done"**: the standard main manifest used a bare `writeFileSync`; a kill mid-write left half a JSON that resume would skip as complete. New `writeJsonAtomic()` (tmp + rename) is now used for the main manifest.
+- **S5 Could not distinguish "no subtitles" from "request failed"**: every failure path in `getOfficialSubs` returned `null`. A concurrent scan misjudged 25 episodes as having no subtitles (they did).
+  Now a three-state return: `{quality:'ok'|'noisy'}` / `{quality:'none', reason}` / `{quality:'error', reason}`; `coverage.subtitles` distinguishes `none / err / noisy / ok`.
+
+### Fixed (minor)
+
+- **B4 Transcript artifacts had no timestamps**: the timeline (whisper `offsets`) was already in memory but only `text` was written, so the skill's "every point must carry a timestamp" contract could not be met on the transcript path.
+  `-audio-transcript.txt` now writes `[mm:ss] line` (same format as official-subs.txt), with the plain text kept in `-audio-transcript-plain.txt`.
+- **B14 Whisper timestamps occasionally went backwards**: a later segment's start could be smaller than the earlier one (16:14 followed by 13:31), producing negative-length segments. Now clamped to be monotonically non-decreasing.
+- **B11 `quote.text` was a hard-coded estimate**: always `TEXT_ANCHOR=2000` while the measured `textTokens` (e.g. 1414) differed by 20–30%. `quote.text` now uses the measured value; `textEstimate` is kept for comparison and image costs are marked as estimates.
+- **S2 `--resume` intermediate artifacts were also named by BV**: fixed together with B1 (`manifestPath` now takes the artId).
+
+### Added and improved (P2/P3)
+
+- **B9 New `probe` subcommand**: zero-download pre-flight before batch runs — per-page duration, subtitle availability (WBI-signed, three states), estimated time and download size.
+  `node fisheye.mjs probe <BV> [--limit N] [--concurrency 5]` — no more "download first to learn whether subtitles exist".
+- **B6 Read-hint after `--standard`**: pre-rendered grids cost nothing until read, but agents tend to "read them all since they exist". Prints "rendered N grids, start from the close-up suggestions and read 2–3" on completion.
+- **B7 Traditional→Simplified for transcripts**: whisper sometimes outputs Traditional for Simplified videos. New `lib/zh-simplify.mjs`: only unambiguous one-to-one mappings (ambiguous characters such as 後/后, 發/髮 are deliberately skipped — **better to miss than to corrupt**), auto-triggered when the Traditional ratio exceeds 3%, with `--simplify` / `--no-simplify` overrides.
+  **Homophone errors are not auto-corrected** ("菱形→零型" is an ASR error; string replacement would corrupt text); use `FISHEYE_TERM_FIX` pointing at a JSON term map, and **only terms of ≥3 characters** are replaced, longest first (lesson from a real incident where a 2-char table corrupted 4240 places).
+- **B8 Pre-run ETA**: before `auto`, prints "duration · has/has-no official subtitles · estimated X minutes (standard)" so batch ETAs stop being off (measured: estimated from "68% have subtitles" while only 46% did).
+- **B10 Docs**: README "Known limitations" now states that subtitle probing must use the WBI-signed endpoint — the unsigned `/x/player/v2` returns **an empty list for everything**, so concluding "no subtitles" from it is wrong.
+
+### Added (run report · tutorial · commands)
+
+- **Run report rebuilt (the human entry point for checking a run)**:
+  - **Two locations**: `<data dir>/<id>-run-report.html` (for humans; open the data dir and double-click) + `out/<id>-report.html` (archive for scripts).
+  - **Filename follows the language**: `FISHEYE_LANG=en` → `run-report.html`; `zh` → `运行报告.html`.
+  - **New content**: cost card (text / images × 1024 / total), artifact completeness (✓△⚠✗—), degradation warnings (yellow box), transcript status, copy-pasteable next-step commands.
+  - **Both modes**: previously only fast mode wrote a report; standard mode had none. Now standard generates a grid-list version.
+  - **Auto dark/light** (`prefers-color-scheme`), Chinese font stack, printable.
+- **New `fisheye docs` command**: prints absolute doc paths so any agent can find the tutorial in one line.
+  `fisheye docs` (beginner guide) / `docs agent` (AGENT-SETUP) / `docs config` (CONFIG).
+- **Beginner guide `新手教程.md` (repo root)**: six hand-holding steps, **each with a copy-paste block for the AI** (11 blocks), written for non-technical users.
+- **`docs/AGENT-SETUP.md`**: protocol-neutral setup guide for any agent — health check, per-item fixes, verification, tutorial hand-off, config reference, common misjudgements.
+- **`dsh-plugin/skills/fisheye-setup/SKILL.md`**: DSH trigger skill that walks through setup and hands back the tutorial path.
+- **README (EN/ZH)**: added "first time / you are an agent" entry points at the top.
+
+### Fixed (packaging)
+
+- **`dsh-plugin/package.json` `files` lacked `skills`**: npm publishing would drop every skill (including the existing `fisheye` and `fisheye-reader`). Added `skills` and `README.zh.md`.
+
+### Design decision (docs)
+
+- **No "external adapter mechanism"**: connecting a new platform is done by letting the AI change the code (`lib/platforms/`); no plugin loader, contract versioning or knowledge base is designed for it. The docs ship a copy-paste prompt plus a list of known pitfalls (signing, per-page cid, login state, Chinese-first multi-track, download timeouts).
+
+### Fixed (real batch-collection follow-up · 2026-11-30)
+
+> Source: two real batch runs — a 67-page geography series and 202 local English videos. These were not covered by the first 2.1.0 pass.
+
+- **P0 `rename` EPERM: freshly written files get transiently locked on Windows**: download landing (`.part → mp4`) and atomic manifest writes occasionally failed with `EPERM`/`EBUSY`/`EACCES` (antivirus / file watcher / indexer holding the file for hundreds of ms to seconds; measured: 7 consecutive downloads all failed).
+  New `renameWithRetry()`: retries **only these three transient codes** (5 attempts, 200→400→800→1600→2000 ms); any other error (ENOENT/ENOSPC…) throws immediately. Applied to `bili.mjs` download landing, `writeJsonAtomic`, and `resume.mjs` `saveManifest`.
+- **P0 Stale artifacts from failed episodes got mistaken for fresh results**: after an episode failed (EPERM/timeout), `out/` still held the previous run's same-named artifacts; batch scripts treated "file exists" as success, amplifying pollution with exit code 0.
+  Now a failure writes `<artId>.failed.json` (`at` / `cmd` / `reason`) and prints an explicit stderr hint that same-named artifacts may be leftovers; **a successful run deletes the marker**.
+- **P1 B4 verified to cover the `whisper-cli` full-json path**: measured that `whisper-cli --help` exposes `-oj, --output-json` → `supportsJson=true` → `-oj` is passed → `readSegments` parses `transcription[].offsets` (ms→s) → `transcriptText` writes `[mm:ss]`.
+  **The openai-whisper path still has no timestamps** (its `--output_format json` is not wired up) — a known boundary.
+- **New `docs/BATCH-COLLECTION.md`**: batch-collection pitfall list — what the plugin now handles (rename / collisions / failure marker / tri-state) vs what it cannot (bash log-redirect failure silently killing workers, Bilibili title swaps) vs what scripts must do themselves (content-level verification, `.bak` rollback trap, worker directory isolation).
+
+### Migration (backward-incompatible)
+
+| Change | Old | New |
+|---|---|---|
+| Multi-page artifact names | `BV1xx-manifest.json` | `BV1xx-p25-manifest.json` (P1 stays `BV1xx-manifest.json`) |
+| Subtitle main track | foreign-native video: `official-subs.txt`=foreign + `-translated.txt`=Chinese | always `official-subs.txt`=**Chinese**; foreign track saved as `-official-subs-original.txt` (S6) |
+| standard manifest | `version: 1` | `schemaVersion: 2` (`version` removed) |
+| transcript txt | plain text | `[mm:ss] line`; plain text moved to `-plain.txt` |
+| `coverage.transcript` | `ok` / `none` | adds `degenerate` / `failed` |
+| `coverage.subtitles` | `ok` / `noisy` / `none` | adds `err` (request failed, ≠ no subtitles) |
+| Run report | `out/<id>-report.html`, fast mode only | **two locations** (data dir root + out/), both modes; filename follows `FISHEYE_LANG` |
+
+When locating artifacts by filename, join `<bvid>` + (`-pN` when page > 1); or read `manifest.artId`.
+
+### Tests
+
+- **330 tests** (327 pass + 3 skip), up from 293 in 2.0.3.
+- New `test/regress-2.1.test.mjs` (17 cases): artId page isolation, safeRm delete guard, writeJsonAtomic atomicity, transcript timestamps, hallucination detection, measured quote, monotonic timestamps.
+- New `test/zh-simplify.test.mjs` (18 cases): traditional→simplified, ambiguous characters preserved, ≥3-char term limit, longest-first matching, post-processing composition.
+- S6 regression: `pickSubtitleTracks` asserts the main track stays Chinese on the real-world structure (ai-zh + 7 foreign tracks); `selectSubsLines` asserts it no longer falls back to `translated`.
+- End-to-end measured: `BV1qCa26GEXy` (Chinese-native) → `official-subs.txt` is Chinese; `BV1ziWP6qENy` (English-native) → Chinese main + `-original.txt` with the English source.
+- End-to-end: P1 and P2 artifacts of the same BV are fully isolated (`BV1fake-manifest.json` + `BV1fake-p2-manifest.json` coexist); `probe` correctly reports subtitle availability and ETA for a 198-page series.
+
 ## [2.0.3] - 2026-11-22
 
 ### Fixed

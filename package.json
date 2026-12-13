@@ -1,6 +1,6 @@
 {
   "name": "@pls-compile-owo/fisheye",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Token-budget-aware video understanding for AI agents: text evidence first (segment cards + subtitle skeletons + danmaku emotion), images rendered on demand. Judgment stays with the agent.",
   "type": "module",
   "bin": {
@@ -17,6 +17,8 @@
     "credentials.example.json",
     "README.md",
     "README.en.md",
+    "新手教程.md",
+    "QUICKSTART.en.md",
     "CHANGELOG.md",
     "CHANGELOG.en.md",
     "LICENSE",

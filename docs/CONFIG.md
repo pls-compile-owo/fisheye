@@ -23,6 +23,7 @@ fisheye 不写死任何绝对路径。ffmpeg / 语义 python / 凭证按这个�
 | `PYTHON` | python（语义切分 embedding 增强用，可选） | `C:/Python312/python.exe` |
 | `BILI_CRED` | B站登录态 JSON | `D:/secrets/bili.json` |
 | `FISHEYE_HOME` | 数据目录（cache/out 放哪） | `D:/video-cache` |
+| `FISHEYE_LANG` | CLI 语言 `zh`（默认）/ `en`；也决定运行报告文件名（`运行报告.html` / `run-report.html`） | `en` |
 
 临时覆盖：
 

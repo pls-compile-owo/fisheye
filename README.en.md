@@ -127,6 +127,7 @@ How to get them: log in to Bilibili in a browser → F12 → Application → Coo
 | `FISHEYE_TOKENS_PER_GRID` / `FISHEYE_TOKENS_PER_SUBS` / `FISHEYE_TOKENS_PER_FINE` | token estimate overrides per grid / subtitle band / close-up (default 1024 / 1024 / 1024) |
 | `FISHEYE_TOKEN_MODEL` | correct estimates by tokenizer: `gpt` (1.08) / `qwen` (1.27) / `gemini` (0.25) / `claude` (1.56) / a number |
 | `FISHEYE_VISUAL_TRACK` | visual authorization tier: `on` / `ask` (default) / `off` |
+| `FISHEYE_TERM_FIX` | transcript term-fix map (JSON path). **Only terms of ≥3 characters** are replaced, longest first |
 | `FISHEYE_LOW_ACTIVITY_WEIGHT` | low-activity down-weight (default 0.3, render algorithm track only) |
 | `FISHEYE_WHISPER` / `FISHEYE_WHISPER_MODEL` | whisper executable / model (ggml-*.bin, optional) |
 | `FISHEYE_HOME` | data directory (where cache/out live, default: project directory) |
@@ -161,6 +162,9 @@ Only when nothing is found does it fail, and it prints the repair command direct
 
 ## Quick start
 
+> **First time?** Read the 5-minute quickstart: [QUICKSTART.en.md](QUICKSTART.en.md).
+> **An agent?** Read the setup guide: [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) (or run `fisheye docs agent` for an absolute path).
+
 ```bash
 # 1. self-check first (a second or so; confirms deps/credentials/APIs)
 node fisheye.mjs selftest
@@ -194,11 +198,15 @@ node fisheye.mjs grab BV1ziWP6qENy 82.5,145.0
 
 | File | Content |
 |---|---|
-| `<id>-manifest.json` | **structured index** (`schemaVersion: 2`): segment cards (skeleton / danmaku emotion / low-activity / needs-frames) + evidence availability + quote + `visualRequest` |
+| `<id>-manifest.json` | **structured index** (`schemaVersion: 2`): segment cards (skeleton / danmaku emotion / low-activity / needs-frames) + evidence availability + quote + `warnings` + `visualRequest` |
 | `<id>-plan.json` | per-segment plan (cards + frame costs), consumed by `render --plan` |
-| `<id>-report.html` | human self-check (overview / evidence / segment list / rationale) |
-| `<id>-official-subs.txt` | full official subtitles with timestamps; plus `-official-subs-plain.txt` as plain text |
-| `<id>-official-subs-translated.txt` | official Chinese translation track (when the video has one) |
+| **`<id>-run-report.html`** | **human run report** (at the data-directory root; just double-click): cost / artifact completeness / degradation warnings / segment list / next steps |
+| `<id>-report.html` | archived copy of the same report (under `out/`, for scripts) |
+| `<id>-official-subs.txt` | official subtitles (**Chinese-first**: Chinese track, foreign as fallback). Bilibili attaches the full foreign AI track set to every video, so Chinese is pinned here |
+| `<id>-official-subs-original.txt` | foreign original track (saved alongside when the main track is Chinese; never used for segment digests) |
+| `<id>-audio-transcript.txt` | whisper transcript (`[mm:ss] line`, same format as official subs); plus `-audio-transcript-plain.txt` |
+
+> The report filename follows `FISHEYE_LANG`: `run-report.html` in English, `运行报告.html` in Chinese.
 
 Render images on demand (nothing is written to disk otherwise):
 
@@ -209,6 +217,9 @@ node fisheye.mjs render <BV|file|URL> --track adaptive       # density by video 
 ```
 
 `<id>` is a stable "filename-safe" identifier: Bilibili = BV id, local = file basename, URL = hash of the normalized URL.
+
+> **Multi-page videos**: `<id>` carries a page suffix, e.g. `--p 25` → `BV1xx-p25-manifest.json` (P1 has no suffix),
+> so pages of the same BV never overwrite each other. The same value is in `manifest.artId`.
 
 Terminal output goes to stderr (stdout carries only `MANIFEST:` / `PLAN:` / `REPORT:` paths for agent redirection), e.g.:
 
@@ -252,8 +263,10 @@ Marks: `✓` obtained / `△` poor quality / `○` skipped / `—` none. The sam
 | `ocr <image>` | OCR an image (tesseract, `--lang chi_sim+eng`) |
 | `url <link>` | URL shortcut: fast grab; add `--smart` for full collection (= `auto <link>`) |
 | `batch <list file\|items...>` | batch processing (`--concurrency N`) |
+| `probe <BV>` | **metadata only, zero download**: per-page duration + subtitle availability + estimated time/size (batch pre-flight; `--limit N` caps pages) |
 | `clean [--target cache\|out\|all] [--yes]` | clean cache/output (dry-run by default) |
 | `selftest [--deep]` | self-check: dependencies / platform adapters / APIs / OCR / transcription / yt-dlp / semantic / cache / disk |
+| `docs [quickstart\|agent\|config\|batch]` | print absolute doc paths (tutorial / setup guide / config / batch pitfalls) |
 
 > `grid` / `subs` / `refine` / `grab` require `cache/<id>.mp4` to exist — run `auto` first (it downloads).
 
@@ -395,7 +408,11 @@ No Bilibili login or subtitles needed: ffmpeg reads the duration → even-spaced
 node fisheye.mjs transcribe BV1xxx --lang zh
 ```
 
-Put the model in the project `bin/` or any directory and point `FISHEYE_WHISPER_MODEL` at it; the transcript lands in `out/<id>-audio-transcript.txt`.
+Put the model in the project `bin/` or any directory and point `FISHEYE_WHISPER_MODEL` at it; the transcript lands in `out/<id>-audio-transcript.txt` (with `[mm:ss]` timestamps; plain text goes to `-plain.txt`).
+
+> **Traditional → Simplified**: whisper sometimes outputs Traditional for Simplified videos. Auto-converted when the Traditional ratio exceeds 3% (`--simplify` forces, `--no-simplify` disables). Only unambiguous characters are converted (ambiguous ones are preserved — better to miss than to corrupt). **Homophone errors are not auto-corrected** — those are ASR errors and string replacement would corrupt text; use `FISHEYE_TERM_FIX` pointing at a JSON map and only terms of ≥3 characters are replaced.
+
+> **Hallucination detection**: on music/silent segments whisper invents one line and repeats it. After transcription, "top repeated line > 30%" or "chars per minute < 1" marks `coverage.transcript` as `degenerate` with a loud warning (text is kept for your judgement).
 
 > **Default policy**: `auto` tries transcription automatically when no official subtitles exist; the transcript becomes the line source and the burnt-in band is skipped. To disable it add `--no-audio` or set `FISHEYE_AUTO_AUDIO=0`.
 
@@ -586,6 +603,8 @@ Post the numbers in an issue and this table will be updated.
 - **Ad detection is strongest on Bilibili (danmaku)**: the spoken-word family on danmaku-less platforms is a supplement
 - **Long videos are expensive**: a 40-minute English AI subtitle track is ~50k tokens full text; 2.0 compresses it to ~1.3k/segment skeletons (full text still written for quoting)
 - **Bilibili APIs change**: `selftest` tells you quickly which piece broke
+- **Subtitle probing requires the WBI-signed endpoint**: Bilibili only exposes the official subtitle list via `/x/player/wbi/v2` (with a `w_rid` signature). Probing the unsigned `/x/player/v2` returns **an empty subtitle list for everything**, which makes you conclude "this video has no subtitles" when it does.
+  fisheye signs internally (`lib/bili.mjs`); for your own batch estimation use the `probe` subcommand instead of hand-rolling an unsigned request.
 
 ### Debug trace (`FISHEYE_TRACE=1`)
 
@@ -624,6 +643,8 @@ Project structure:
 | File | Responsibility |
 |---|---|
 | `fisheye.mjs` | CLI entry (argument parsing / input resolution / command dispatch) |
+| `新手教程.md` | beginner walkthrough, one copy-paste block per step |
+| `docs/AGENT-SETUP.md` | install/config guide for any agent (protocol-neutral) |
 | `lib/platforms/` | platform adapters (`bilibili` / `local` / `url` + `_template` + `_probe` duration probing + `index.mjs` registry) |
 | `lib/env.mjs` | paths and dependency resolution (ffmpeg / python / credentials / config) |
 | `lib/util.mjs` | time formatting / argument validation / file-header probing |
@@ -639,7 +660,8 @@ Project structure:
 | `lib/tracks.mjs` | image tracks (coarse/algorithm/adaptive + single-tier snap + w=0.3 down-weight) |
 | `lib/video-type.mjs` | video type detection (music/slides/screen/foreign) |
 | `lib/render.mjs` | lazy render from plan.json (`render --plan`) |
-| `lib/auto-text.mjs` | fast text mode (`auto` default: text evidence only, no render) |
+| `lib/auto-text.mjs` | fast text mode (`auto` default: text evidence only, no render) + run-report generation |
+| `lib/zh-simplify.mjs` | transcript Traditional→Simplified (unambiguous single-char map only) + term fixes (≥3-char map) |
 | `lib/semantic.mjs` | semantic capability probing + subprocess invocation (independent Python module) |
 | `lib/semantic-core.mjs` | pure-JS semantic fallback (char-bigram lexical drift) |
 | `lib/collect.mjs` | collection layer (download/metadata/subtitles/danmaku/low-activity/semantic → ctx) |
@@ -655,7 +677,7 @@ Project structure:
 | `docs/` | design/config/review docs (ZH/EN) + demo GIFs + demo-generation scripts |
 | `.github/` | CI workflow (`ci.yml`) + issue template |
 
-More docs (English): [`docs/DESIGN.en.md`](docs/DESIGN.en.md) (decisions and tradeoffs), [`docs/CONFIG.en.md`](docs/CONFIG.en.md) (configuration and troubleshooting), [`docs/REVIEW.en.md`](docs/REVIEW.en.md) (verification checklist), [`CHANGELOG.en.md`](CHANGELOG.en.md) (full changelog). Chinese originals are next to each file.
+More docs (English): [`QUICKSTART.en.md`](QUICKSTART.en.md) (5-minute walkthrough), [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md) (setup guide for agents), [`docs/BATCH-COLLECTION.md`](docs/BATCH-COLLECTION.md) (**batch-collection pitfalls** — read this before multi-episode runs), [`docs/DESIGN.en.md`](docs/DESIGN.en.md) (decisions and tradeoffs), [`docs/CONFIG.en.md`](docs/CONFIG.en.md) (configuration and troubleshooting), [`docs/REVIEW.en.md`](docs/REVIEW.en.md) (verification checklist), [`CHANGELOG.en.md`](CHANGELOG.en.md) (full changelog). Chinese originals are next to each file.
 
 ## Compliance
 

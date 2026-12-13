@@ -4,6 +4,18 @@ English: [DETAIL.en.md](./DETAIL.en.md)
 
 给 DSH agent 增加 `video_understand` 工具：把 B 站视频 / 本地文件 / 任意链接交给 fisheye CLI 按 token 预算阅读，返回拼图、字幕与弹幕要点。
 
+## 第一次用
+
+教程在 fisheye CLI 主包里（本插件只是包装）。拿到路径：
+
+```bash
+fisheye docs
+```
+
+或者直接对 agent 说「配置 fisheye」——它会加载 `fisheye-setup` 技能做环境体检，并给出教程路径。
+
+**需要先装 CLI**：`npm i -g @pls-compile-owo/fisheye`（本插件只是 CLI 的包装）。
+
 ## 行为
 
 | 输入 | 调用 |

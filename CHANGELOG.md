@@ -4,6 +4,119 @@ English: [CHANGELOG.en.md](./CHANGELOG.en.md)
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.1.0] - 2026-11-30
+
+> 本轮基于真实批量采集（198 分P / 113.8 小时 / 4 个 BV 合集）反馈的问题清单修复。
+> **注意：产物文件命名有变化，见下方「迁移指南」。**
+
+### 修复（严重 · 会丢数据或中断任务）
+
+- **B1 同一 BV 不同分P产物互相覆盖（静默丢数据）**：产物统一按 `source.id`（= bvid）命名，`--p 25` 与 `--p 28` 共用同一 `FISHEYE_HOME` 时后跑的整套覆盖先跑的——manifest / 拼图 / 官方字幕 txt / 转写 txt / plan / report / trace 全部中招，且退出码 0、无警告。
+  新增 `artId(sourceId, pageNo)`：分P > 1 时产物名带 `-pN` 后缀（如 `BV1xx-p25-manifest.json`）。`source.id` 本身不变（缓存 mp4 名依赖它）。覆盖 `stages / collect / auto-text / render / bili / resume / trace` 全部产物命名点。
+- **B2 批量清理临时帧被宿主删除守卫拦截后整条流程中断**：抽帧临时目录清理是裸调 `fs.rmSync`，宿主装了 safe-delete 类守卫时（单次 >50 文件需二次确认）会抛 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 并 exit 1，已下载和已抽的帧全部作废。新增 `safeRm()`：删除失败只告警不中断（临时帧删不掉最多多占磁盘）。`clean --yes` 的用户数据删除保持原样（失败必须报错）。
+
+### 修复（中等 · 影响质量或成本）
+
+- **S6 多语言字幕轨选错主轨（中文原声视频的官方字幕变成英文）**：B站给**每个**视频都附全套外文 AI 轨
+  ——实测中文原声的地理课 `BV1qCa26GEXy` 有 `ai-zh + ai-en/ja/es/ar/pt/th/id` 共 8 条。
+  旧实现 `main = 第一条外文轨`，导致中文原声视频的 `official-subs.txt` 被写成**英文**（中文退到 translated 轨）。
+  元数据里没有「原声语言」字段（`subtitle.lan` 为空），无法可靠区分原声，因此按设计 02 §3.1 的「中文优先」口径修复：
+  `main = 中文轨（ai-zh → zh-CN → 其它 zh*）`，外文轨降级为 `alt` 并另存 `-official-subs-original.txt`。
+  - 中文原声视频 → 主轨就是原文（修复前是英文）
+  - 外文原声视频 → 主轨是 B站中文翻译（更短，agent 读中文更省）
+  - `preferZh=false` 仍可拿外文原文
+  - 兼容：`official.translated` 字段保留但恒为 `null`（老消费方 fallback 到 `official.body` 正好是中文）
+- **B3 fast / standard 两套 manifest 结构不兼容**：fast 是 `schemaVersion:2 / segments / textTokens / quote`，standard 是 `version:1 / chunks`，下游按 fast 写的解析读 standard 直接崩。
+  standard manifest 现在也写 `schemaVersion: 2`（去掉误导性的 `version: 1`），补齐 `mode / artId / page / textTokens / quote / warnings / transcriptStatus / evidence`，保留 `chunks`。
+- **B5 转写失败静默降级（退出码仍 0）**：whisper 失败只在 stderr 说一句，不查 `coverage` 就不知道这集其实没有文本证据。现在失败进 `manifest.warnings` + stdout 汇总打印；`coverage.transcript` 区分 `ok / degenerate / failed / none`。
+- **B12 whisper 幻觉循环不会被检测**：无人声/纯音乐段上模型会自编一句话循环输出（实测 15 分钟视频 385 行里 384 行都是同一句），退出码 0、文件非空、行数正常，下游会把幻觉当正文。
+  新增 `assessTranscript()`：最高重复行占比 > 30% 或字数/时长 < 1 字/分钟 → `status='degenerate'` + 醒目告警（不阻断，文本仍保留供人工判断）。
+- **S1 manifest 非原子写，断点续传可能误判「已完成」**：standard 主 manifest 是裸 `writeFileSync`，进程被杀会留半截 JSON，续跑时被当成完成品跳过 → 那集静默空。
+  新增 `writeJsonAtomic()`（tmp + rename），主 manifest 改用它。
+- **S5 字幕「本来没有」与「请求失败」无法区分**：`getOfficialSubs` 所有失败路径都 `return null`，调用方只能当「没有字幕轨」。并发扫描时 25 集被误判为无字幕（实际有）。
+  改为三态返回：`{quality:'ok'|'noisy'}` / `{quality:'none', reason}` / `{quality:'error', reason}`；`coverage.subtitles` 相应区分 `none / err / noisy / ok`。
+
+### 修复（轻微）
+
+- **B4 音频转写产物不带时间戳**：时间轴（whisper `offsets`）本来就在内存里，但写 txt 时只用了 `text`，导致 skill 的「每个要点必须带时间戳」走转写路径做不到。
+  现在 `-audio-transcript.txt` 写 `[mm:ss] 台词`（与 official-subs.txt 同格式），另存 `-audio-transcript-plain.txt` 纯文本。
+- **B14 whisper 时间戳偶发回跳**：后一条的 start 可能比前一条小（实测 16:14 之后又出现 13:31），按时间轴切段会切出负时长段。解析处钳制为单调递增。
+- **B11 `quote.text` 写死估算值**：恒为 `TEXT_ANCHOR=2000`，与实测 `textTokens`（如 1414）差 20~30%。现在 `quote.text` 用实测值，保留 `textEstimate` 供对比，并标注图片部分为估算。
+- **S2 `--resume` 中间产物同样按 BV 命名**：随 B1 一起修复（`manifestPath` 走 artId）。
+
+### 新增与改进（P2/P3）
+
+- **B9 新增 `probe` 子命令**：批量采集前零下载预判——输出每P 时长、字幕可用性（走 WBI 签名，有/无/失败三态）、预估耗时与下载体积。
+  `node fisheye.mjs probe <BV> [--limit N] [--concurrency 5]`，不再需要「先下载才知道有没有字幕」。
+- **B6 `--standard` 铺完给读图建议**：预渲染不读不计费，但 agent 容易「反正生成了全读一遍」。完成时打印「已渲染 N 张，建议先按精读建议读 2~3 张」。
+- **B7 转写繁→简**：whisper 对简体视频有时输出繁体。新增 `lib/zh-simplify.mjs`：
+  只做「一繁对一简」的确定映射（多义字如 後/後、發/髮 一律跳过——**宁可漏转，不可转错**），
+  默认按繁体字占比 >3% 自动触发，`--simplify` / `--no-simplify` 可强制开关。
+  **同音错字不做自动纠正**（「菱形→零型」是 ASR 错误，字符串替换必然误伤）；
+  需要时用 `FISHEYE_TERM_FIX` 指向 JSON 词表，且**只替换 ≥3 字的词**、长词优先（吸取「2 字词表毁 4240 处」的教训）。
+- **B8 运行前耗时预估**：`auto` 开始前打印「本集时长 · 有/无官方字幕 · standard 预计 X 分钟（估算）」，
+  避免批量 ETA 估偏（实测「按 68% 有字幕估，实际只有 46%」）。
+- **B10 文档**：README「已知限制」写明「字幕探测必须走 WBI 签名接口」——用未签名的 `/x/player/v2` 会**全部返回空字幕**，据此判断「没有字幕」是错的。
+
+### 新增（运行报告 · 教程 · 命令）
+
+- **运行报告重做（人类检查运行时用的入口）**：
+  - **双位置输出**：`<数据目录>/<id>-运行报告.html`（人看，打开数据目录直接点开）+ `out/<id>-report.html`（归档，给脚本）。
+  - **文件名跟随语言**：`FISHEYE_LANG=zh` → `运行报告.html`；`=en` → `run-report.html`。
+  - **内容新增**：成本卡片（文本/图片张数×1024/合计）、产物完整性（✓△⚠✗—）、降级警告（黄框）、转写状态、下一步可复制命令。
+  - **两种模式都生成**：之前只有 fast 有 report，standard 完全没有；现在 standard 生成拼图清单版报告。
+  - **双主题自动**（`prefers-color-scheme`）、中文字体栈、可打印。
+- **新增 `fisheye docs` 命令**：输出文档绝对路径，任何 agent 一行定位教程，不用猜安装位置。
+  `fisheye docs`（新手教程）/ `docs agent`（AGENT-SETUP）/ `docs config`（CONFIG）。
+- **新手教程 `新手教程.md`（根目录）**：6 步手把手，**每步配一段可直接复制给 AI 的话**（11 个指令块），面向不懂技术的用户。
+- **`docs/AGENT-SETUP.md`**：协议中立的安装引导（给任何 agent 读）——体检、逐项修复、验证、交付教程路径、配置速查、常见误判。
+- **`dsh-plugin/skills/fisheye-setup/SKILL.md`**：DSH 触发技能，按需引导安装并交付教程路径。
+- **README 中英**：顶部加「第一次用 / 你是 agent」入口。
+
+### 修复（打包）
+
+- **`dsh-plugin/package.json` 的 `files` 缺 `skills`**：npm 发布时所有技能（含既有的 `fisheye`、`fisheye-reader`）都会丢。已补 `skills`，并补 `README.zh.md`。
+
+### 设计决策（文档）
+
+- **不做「外部适配器机制」**：接新平台直接让 AI 改代码（`lib/platforms/`），不为它设计插件加载器/契约版本/知识库。文档里给了可复制指令 + 已知坑清单（签名、分P cid、登录态、多轨中文优先、超时重试）。
+
+### 修复（真实批量采集补充 · 2026-11-30）
+
+> 来源：地理 67 分P + 英语 202 个本地视频两轮真实批量采集。以下问题 2.1.0 初版未覆盖。
+
+- **P0 `rename` EPERM：刚写完的文件被 Windows 瞬锁**：下载落盘 `.part → mp4`、manifest 原子写的 rename 偶发 `EPERM`/`EBUSY`/`EACCES`（杀软/文件监视器/索引器持锁数百毫秒~数秒；实测连续 7 集下载全挂）。
+  新增 `renameWithRetry()`：**只对这三类瞬锁错误**退避重试（5 次，200ms→400→800→1600→2000ms），其他错误（ENOENT/ENOSPC…）立即抛。应用到 `bili.mjs` 下载落盘、`writeJsonAtomic`、`resume.mjs` 的 `saveManifest`。
+- **P0 失败集的陈旧产物会被下游误当新集**：某集失败（EPERM/timeout）后 `out/` 仍留着上一集/上次的同名产物，批量脚本看到「文件存在」就当成功 → 污染放大且退出码看不出。
+  现在失败时写 `<artId>.failed.json`（`at` / `cmd` / `reason`）并在 stderr 明确提示「out/ 里同名产物可能是上次遗留」，**成功完成时自动删除**该标记。
+- **P1 B4 对 `whisper-cli` full json 路径已验证覆盖**：实测本机 `whisper-cli --help` 含 `-oj, --output-json` → `supportsJson=true` → 会带 `-oj` → `readSegments` 读 `transcription[].offsets`（毫秒→秒）→ `transcriptText` 写 `[mm:ss]`。
+  **openai-whisper 路径仍无时间戳**（其 `--output_format json` 未接入），属于已知边界。
+- **新增 `docs/BATCH-COLLECTION.md`**：批量采集坑清单——插件侧已修的（rename/覆盖/失败标记/三态）、插件改不了的（bash 日志重定向失败导致 worker 静默消失、B站标题错位）、脚本必须自己做的（内容级校验、`.bak` 回滚陷阱、worker 目录隔离）。
+
+### 迁移指南（向下不兼容点）
+
+| 变化 | 旧 | 新 |
+|---|---|---|
+| 多P 产物命名 | `BV1xx-manifest.json` | `BV1xx-p25-manifest.json`（P1 仍是 `BV1xx-manifest.json`） |
+| 字幕主轨 | 外文原声视频：`official-subs.txt`=外文 + `-translated.txt`=中文 | 一律 `official-subs.txt`=**中文**；外文轨另存 `-official-subs-original.txt`（S6） |
+| standard manifest | `version: 1` | `schemaVersion: 2`（`version` 字段移除） |
+| 转写 txt | 纯文本 | `[mm:ss] 台词`；纯文本另存 `-plain.txt` |
+| `coverage.transcript` | `ok` / `none` | 增加 `degenerate` / `failed` |
+| `coverage.subtitles` | `ok` / `noisy` / `none` | 增加 `err`（请求失败，≠ 没有字幕） |
+| 运行报告 | 仅 `out/<id>-report.html`，仅 fast 模式 | **双位置**（数据目录根 + out/），两种模式都产；文件名跟随 `FISHEYE_LANG` |
+| flat 产物表 | 无 `-运行报告.html` | 新增人类入口报告 |
+
+下游按文件名查找产物时，请用「`<bvid>` + （P>1 时）`-pN`」拼接；或直接读 `manifest.artId`。
+
+### Tests
+
+- 全量 **330 用例**（327 通过 + 3 跳过），2.0.3 为 293。
+- 新增 `test/regress-2.1.test.mjs`（17 项）：artId 分P隔离、safeRm 删除守卫、writeJsonAtomic 原子性、转写时间戳、幻觉检测、quote 实测值、时间戳单调钳制。
+- 新增 `test/zh-simplify.test.mjs`（18 项）：繁→简、多义字保留、≥3 字词表限制、长词优先、后处理叠加。
+- S6 回归：`pickSubtitleTracks` 用真实数据结构（ai-zh + 7 条外文轨）断言主轨仍是中文；`selectSubsLines` 断言不再退回 `translated`。
+- 端到端实测：`BV1qCa26GEXy`（中文原声）→ `official-subs.txt` 为中文；`BV1ziWP6qENy`（英文原声）→ 主轨中文 + `-original.txt` 英文原文。
+- 端到端验证：同一 BV 的 P1/P2 产物完全隔离（`BV1fake-manifest.json` + `BV1fake-p2-manifest.json` 并存）；`probe` 对 198P 合集正确输出字幕可用性与 ETA。
+
 ## [2.0.3] - 2026-11-22
 
 ### 修复

@@ -4,6 +4,24 @@
 
 > English: [README.md](./README.md)
 
+## 第一次用
+
+本插件只是 CLI 的包装——**先装 CLI**：
+
+```bash
+npm i -g @pls-compile-owo/fisheye
+```
+
+然后要么读新手教程（跑 `fisheye docs` 拿路径），要么直接对 agent 说「配置 fisheye」——它会加载 `fisheye-setup` 技能做环境体检，并给出教程路径。
+
+## 自带技能
+
+| 技能 | 用途 |
+|---|---|
+| `fisheye` | 怎么省 token 地看视频：先读文字，不够再买图 |
+| `fisheye-reader` | 子会话怎么读证据并回结构化复述 |
+| `fisheye-setup` | 安装/配置引导：体检、逐项修复、交付教程路径 |
+
 ## 它做什么
 
 | 输入源 | 读取方式 |
@@ -31,3 +49,4 @@
 
 - 需要本机装好 fisheye CLI；没装时工具直接返回清晰错误，而不是跑到一半失败。
 - 读长视频可能要几分钟；工具会报告 CLI 自己的 token 估算，强制信号源（官方字幕）可能超预算。
+- **接新平台不是配置项**：让 agent 改 fisheye 包里的 `lib/platforms/`，不要找配置文件。

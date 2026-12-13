@@ -23,6 +23,7 @@ When nothing is found it fails with a concrete repair command.
 | `PYTHON` | python (optional, for semantic embedding enhancement) | `C:/Python312/python.exe` |
 | `BILI_CRED` | Bilibili login JSON | `D:/secrets/bili.json` |
 | `FISHEYE_HOME` | data directory (where cache/out live) | `D:/video-cache` |
+| `FISHEYE_LANG` | CLI language `zh` (default) / `en`; also picks the run-report filename (`运行报告.html` / `run-report.html`) | `en` |
 
 Temporary override:
 

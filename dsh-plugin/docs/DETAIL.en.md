@@ -4,6 +4,18 @@ Adds a `video_understand` tool to a DSH agent: it hands Bilibili videos / local 
 
 > 中文版：[DETAIL.md](./DETAIL.md)
 
+## First run
+
+The tutorial lives in the fisheye CLI package (this plugin only wraps it). Get the path:
+
+```bash
+fisheye docs
+```
+
+Or tell the agent "configure fisheye" — it loads the `fisheye-setup` skill, runs an environment check and hands back the tutorial path.
+
+**Install the CLI first**: `npm i -g @pls-compile-owo/fisheye` (this plugin only wraps it).
+
 ## Behavior
 
 | Input | Call |
@@ -12,7 +24,7 @@ Adds a `video_understand` tool to a DSH agent: it hands Bilibili videos / local 
 | Local file | `fisheye local <path>` (frames into grids, optional whisper transcription) |
 | URL | `fisheye url <url> --budget N` (yt-dlp) |
 
-The tool only produces evidence (grid paths, subtitle text, danmaku hotspots, ad segments). It does not "understand" the video — summaries belong to the calling model or a downstream plugin.
+The tool only produces evidence (grid paths, subtitle text, danmaku hotspots, low-activity segments). It does not "understand" the video — summaries belong to the calling model or a downstream plugin.
 
 ## Configuration
 
