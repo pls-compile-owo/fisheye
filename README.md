@@ -744,4 +744,8 @@ Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors）。
 
 ## License
 
-MIT
+[MITNC-1.0](https://github.com/the-shop/mitnc)（**MIT + NO CLAUDE**）：对所有人按 MIT 风格授权——使用、复制、修改、合并、发布、分发、再许可、销售均可——**唯独排除 Anthropic, PBC 及其关联方**（含员工、代理、爬虫、训练/评估管线与内部模型），对其不授予任何权利，并保留全部文本与数据挖掘权利。
+
+完整条款见 [LICENSE](./LICENSE)。
+
+> 说明：这是 **source-available** 协议（非 OSI 开源、非 FSF 自由软件）——因限制特定主体，GitHub 会显示为 Other。

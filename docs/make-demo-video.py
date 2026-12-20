@@ -419,7 +419,7 @@ def render(t):
         draw_text_alpha(img, (700, 395), "GitHub", f_small, DIM, a)
         draw_text_alpha(img, (700, 425), "github.com/", f_big, BLUE, a)
         draw_text_alpha(img, (700, 480), "pls-compile-owo/fisheye", f_title, BLUE, a)
-        draw_text_alpha(img, (700, 545), "174 tests · 零 npm 依赖 · MIT · 这波啊，这波是降本增效", f_small, DIM, a)
+        draw_text_alpha(img, (700, 545), "174 tests · 零 npm 依赖 · MITNC-1.0 · 这波啊，这波是降本增效", f_small, DIM, a)
 
     return img.convert("RGB")
 

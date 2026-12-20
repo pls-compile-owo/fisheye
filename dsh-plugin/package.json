@@ -17,7 +17,8 @@
     "skills",
     "icon.svg",
     "README.md",
-    "README.zh.md"
+    "README.zh.md",
+    "LICENSE"
   ],
   "keywords": [
     "dsh-plugin",
@@ -35,5 +36,5 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "license": "MIT"
+  "license": "SEE LICENSE IN LICENSE"
 }

@@ -3,6 +3,15 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 中文版：[CHANGELOG.md](./CHANGELOG.md)
 
+## [Unreleased]
+
+### License change
+
+- **Relicensed from MIT to MITNC-1.0 (MIT + NO CLAUDE)**: MIT-style permissions for everyone (use, modify, distribute, sell), **excluding Anthropic, PBC and its affiliates** (including personnel, agents, crawlers, training/evaluation pipelines, and internal models), which receive no rights whatsoever, with all text-and-data-mining rights reserved. Full terms: [LICENSE](./LICENSE).
+  - This is a source-available license, not OSI Open Source (OSD §5 forbids restrictions targeting specific parties).
+  - Third-party exception: `danmaku-filter.mjs` derives from SurfCore (MIT) and remains under the MIT License (see the end of LICENSE).
+  - `package.json` `license` field changed to `SEE LICENSE IN LICENSE`.
+
 ## [2.1.0] - 2026-11-30
 
 > Based on a real batch-collection report (198 pages / 113.8 hours / 4 BV series).

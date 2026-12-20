@@ -716,4 +716,8 @@ see the third-party notices at the end of [LICENSE](./LICENSE).
 
 ## License
 
-MIT
+[MITNC-1.0](https://github.com/the-shop/mitnc) (**MIT + NO CLAUDE**): MIT-style permissions for everyone — use, copy, modify, merge, publish, distribute, sublicense, and sell — **except Anthropic, PBC and its affiliates** (including personnel, agents, crawlers, training/evaluation pipelines, and internal models), which receive no rights whatsoever, with all text-and-data-mining rights reserved.
+
+Full terms: [LICENSE](./LICENSE).
+
+> Note: this is a **source-available** license (not OSI Open Source, not FSF Free Software) — because it restricts specific parties, GitHub displays it as `Other`.

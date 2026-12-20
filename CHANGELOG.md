@@ -4,6 +4,15 @@ English: [CHANGELOG.en.md](./CHANGELOG.en.md)
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 协议变更
+
+- **开源协议从 MIT 改为 MITNC-1.0（MIT + NO CLAUDE）**：对所有人按 MIT 风格授权（使用/修改/分发/销售均可），**排除 Anthropic, PBC 及其关联方**（含员工、代理、爬虫、训练/评估管线与内部模型），对其不授予任何权利，并保留全部文本与数据挖掘权利。完整条款见 [LICENSE](./LICENSE)。
+  - 这是 source-available 协议，不是 OSI 开源协议（OSD §5 禁止针对特定主体的限制）。
+  - 第三方代码例外：`danmaku-filter.mjs` 衍生自 SurfCore（MIT），该文件仍按 MIT 授权（见 LICENSE 末尾）。
+  - `package.json` 的 `license` 字段改为 `SEE LICENSE IN LICENSE`。
+
 ## [2.1.0] - 2026-11-30
 
 > 本轮基于真实批量采集（198 分P / 113.8 小时 / 4 个 BV 合集）反馈的问题清单修复。
